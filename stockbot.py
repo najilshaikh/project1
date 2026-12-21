@@ -94,7 +94,7 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not watchlist:
         await update.message.reply_text("No active alerts. Use /watch NVDA 130")
         return
-    lines = [f"- {s}: {d["direction"]} ${d['target']:.2f}" for s, d in watchlist.items()]
+    lines = [f"- {s}: {d.get('direction','below')} ${d['target']:.2f}" for s, d in watchlist.items()]
     await update.message.reply_text("Active alerts:\n" + "\n".join(lines))
 
 
