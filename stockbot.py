@@ -118,7 +118,7 @@ async def background_check(context: ContextTypes.DEFAULT_TYPE):
             price = await get_price(symbol)
             if price is None:
                 continue
-            if data["direction"] == "below":
+            if data.get("direction","below") == "below":
                 triggered = price < data["target"]
             else:
                 triggered = price > data["target"]
