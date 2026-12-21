@@ -42,7 +42,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Stock server online.\n"
         "/price NVDA - current price\n"
-        "/watch NVDA 130 - alert when price drops below 130\n"
+        "/watch NVDA 130 - alert when price drops below alert\n"
         "/list - active alerts\n"
         "/stop NVDA - remove alert"
     )
@@ -61,17 +61,19 @@ async def price_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(f"{symbol}: ${price:.2f}")
     except Exception:
         await update.message.reply_text(f"Could not fetch data for {symbol}.")
-
-
 async def watch_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 2:
-        await update.message.reply_text("Usage: /watch NVDA 130.50")
+        await update.message.reply_text("Usage: /watch NVDA 150 above (or below)")
         return
     symbol = context.args[0].upper().strip()
     try:
         target = float(context.args[1])
     except ValueError:
-        await update.message.reply_text("Target must be a number, e.g. /watch NVDA 130")
+        await update.message.reply_text("Target must be a number, e.g /watch NVDA 150 above")
+        return
+    direction = context.args[2].lower() if len(context.args) > 2 else "below"
+    if direction not in ("above","below"):
+        await update.message.reply_text("Direction must be 'above' or 'below'.")
         return
     try:
         price = await get_price(symbol)
@@ -81,11 +83,10 @@ async def watch_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         await update.message.reply_text(f"Could not verify {symbol}.")
         return
-
-    watchlist[symbol] = {"target": target, "alerted": False}
+    watchlist[symbol] = {"target": target, "direction": direction, "alerted": False}
     save_watchlist()
     await update.message.reply_text(
-        f"Watching {symbol} (now ${price:.2f}). Alert below ${target:.2f}."
+        f"Watching {symbol} (now ${price:.2f}). Alert {direction} ${target:.2f}."
     )
 
 
@@ -93,7 +94,7 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not watchlist:
         await update.message.reply_text("No active alerts. Use /watch NVDA 130")
         return
-    lines = [f"- {s}: below ${d['target']:.2f}" for s, d in watchlist.items()]
+    lines = [f"- {s}: {d["direction"]} ${d['target']:.2f}" for s, d in watchlist.items()]
     await update.message.reply_text("Active alerts:\n" + "\n".join(lines))
 
 
@@ -117,14 +118,18 @@ async def background_check(context: ContextTypes.DEFAULT_TYPE):
             price = await get_price(symbol)
             if price is None:
                 continue
-            if price < data["target"] and not data["alerted"]:
+            if data["direction"] == "below":
+                triggered = price < data["target"]
+            else:
+                triggered = price > data["target"]
+            if triggered and not data["alerted"]:
                 await context.bot.send_message(
                     chat_id=OWNER_ID,
-                    text=f"ALERT: {symbol} is ${price:.2f}, below ${data['target']:.2f}.",
+                    text=f"ALERT: {symbol} is ${price:.2f}, {data['direction']} ${data['target']:.2f}.",
                 )
                 data["alerted"] = True
                 changed = True
-            elif price >= data["target"] and data["alerted"]:
+            elif not triggered and data["alerted"]:
                 data["alerted"] = False
                 changed = True
         except Exception as e:
