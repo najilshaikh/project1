@@ -83,7 +83,14 @@ async def watch_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         await update.message.reply_text(f"Could not verify {symbol}.")
         return
-    watchlist[symbol] = {"target": target, "direction": direction, "alerted": False}
+    alert_id = f"{symbol}_{direction}_{target}"
+
+    watchlist[alert_id] = {
+            "symbol": symbol,
+            "target": target,
+            "direction": direction,
+            "alerted": False
+    }
     save_watchlist()
     await update.message.reply_text(
         f"Watching {symbol} (now ${price:.2f}). Alert {direction} ${target:.2f}."
@@ -94,7 +101,7 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not watchlist:
         await update.message.reply_text("No active alerts. Use /watch NVDA 130")
         return
-    lines = [f"- {s}: {d.get('direction','below')} ${d['target']:.2f}" for s, d in watchlist.items()]
+    lines = [f"- {d['symbol']}: {d.get('direction','below')} ${d['target']:.2f}" for d in watchlist.values()]
     await update.message.reply_text("Active alerts:\n" + "\n".join(lines))
 
 
@@ -102,18 +109,27 @@ async def stop_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not context.args:
         await update.message.reply_text("Usage: /stop NVDA")
         return
-    symbol = context.args[0].upper().strip()
-    if symbol in watchlist:
-        del watchlist[symbol]
-        save_watchlist()
-        await update.message.reply_text(f"Stopped watching {symbol}.")
-    else:
-        await update.message.reply_text(f"No alert found for {symbol}.")
 
+    symbol = context.args[0].upper().strip()
+
+    removed = [
+        alert_id for alert_id, data in watchlist.items()
+        if data["symbol"] == symbol
+    ]
+
+    if removed:
+        for alert_id in removed:
+            del watchlist[alert_id]
+
+        save_watchlist()
+        await update.message.reply_text(f"Stopped all alerts for {symbol}.")
+    else:
+        await update.message.reply_text(f"No alerts found for {symbol}.")
 
 async def background_check(context: ContextTypes.DEFAULT_TYPE):
     changed = False
-    for symbol, data in list(watchlist.items()):
+    for alert_id, data in list(watchlist.items()):
+        symbol = data["symbol"]
         try:
             price = await get_price(symbol)
             if price is None:
